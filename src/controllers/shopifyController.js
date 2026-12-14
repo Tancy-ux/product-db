@@ -1,12 +1,11 @@
 import Sku from "../models/Sku.js";
 import ExistingSku from "../models/ExistingSku.js";
-import Pricing from "../models/Pricing.js";
-import Type from "../models/Type.js";
 import {
   createProductForSku,
   findProductBySku,
   findProductsBySkus,
   listPublications,
+  publishProduct,
 } from "../services/shopify.js";
 
 /** Builds the product title from whichever SKU shape we found. */
@@ -17,11 +16,6 @@ const buildTitle = (sku) => {
     : [sku.color_o, sku.color_i, sku.color_r].filter(Boolean).join(" / ");
 
   return colors ? `${name} - ${colors}`.trim() : name.trim();
-};
-
-const resolvePrice = (pricing) => {
-  if (!pricing) return null;
-  return pricing.sellingPriceInclGst ?? pricing.sellingPriceExclGst ?? null;
 };
 
 export const getShopifyPublications = async (req, res) => {
@@ -130,6 +124,8 @@ export const createShopifyProduct = async (req, res) => {
     // another machine, or the product created by hand.
     const existing = await findProductBySku(skuCode);
     if (existing) {
+      // Covers an earlier attempt that created the product but failed to publish.
+      await publishProduct(existing.productId);
       sku.shopifyProductId = existing.productId;
       sku.shopifyVariantId = existing.variantId;
       sku.shopifyAdminUrl = existing.adminUrl;
@@ -142,17 +138,9 @@ export const createShopifyProduct = async (req, res) => {
       });
     }
 
-    const pricing = await Pricing.findOne({ skuCode });
-    const price = resolvePrice(pricing);
-
-    const type = sku.typeCode ? await Type.findOne({ code: sku.typeCode }) : null;
-
     const result = await createProductForSku({
       skuCode,
       title: buildTitle(sku),
-      price: price ?? 0,
-      productType: type?.name,
-      tags: sku.typeCode ? [sku.typeCode] : [],
     });
 
     sku.shopifyProductId = result.productId;
@@ -162,11 +150,7 @@ export const createShopifyProduct = async (req, res) => {
     await sku.save();
 
     res.status(201).json({
-      message:
-        price === null
-          ? "Product created on Shopify with price 0 — no pricing found for this SKU"
-          : "Product created on Shopify",
-      missingPrice: price === null,
+      message: "Product created on Shopify",
       data: result,
     });
   } catch (error) {

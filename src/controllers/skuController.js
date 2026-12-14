@@ -109,6 +109,7 @@ export const getSKUCode = async (req, res) => {
       rimColor,
       typology,
       productName,
+      category,
     } = req.body;
     let colorCode;
 
@@ -134,7 +135,9 @@ export const getSKUCode = async (req, res) => {
       return res.status(400).json({ message: "Type not found" });
     }
 
-    const product = await Product.findOne({ name: productName });
+    const product = await Product.findOne(
+      category ? { name: productName, category } : { name: productName }
+    );
     if (!product) {
       return res.status(400).json({ message: "Product not found" });
     }
@@ -250,7 +253,10 @@ export const addProduct = async (req, res) => {
     if (!counter) {
       counter = await Counter.create({ category, last_code: 100 });
     }
-    counter.last_code += 1;
+    // Older deletions could lower the counter below numbers still in use.
+    const highest = await Product.findOne({ category }).sort({ design_code: -1 });
+    counter.last_code =
+      Math.max(counter.last_code, highest?.design_code || 0) + 1;
     await counter.save();
 
     const product = new Product({

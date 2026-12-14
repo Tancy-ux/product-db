@@ -7,8 +7,6 @@ import Product from "../models/Product.js";
 import Type from "../models/Type.js";
 import Sku from "../models/Sku.js";
 import Pricing from "../models/Pricing.js";
-import ExistingSku from "../models/ExistingSku.js";
-import Counter from "../models/Counter.js";
 
 export const getCutleryColors = async (req, res) => {
   try {
@@ -144,7 +142,7 @@ export const getAllBase = async (req, res) => {
 
 export const getMaterialSkuCode = async (req, res) => {
   try {
-    const { materialName, colour, typology, productName } = req.body;
+    const { materialName, colour, typology, productName, category } = req.body;
 
     const material = await Material.findOne({ name: materialName });
     if (!material) {
@@ -157,7 +155,9 @@ export const getMaterialSkuCode = async (req, res) => {
       return res.status(404).json({ message: "Type not found" });
     }
 
-    const product = await Product.findOne({ name: productName });
+    const product = await Product.findOne(
+      category ? { name: productName, category } : { name: productName }
+    );
     if (!product) {
       return res.status(404).json({ message: "Product not found" });
     }
@@ -209,23 +209,6 @@ export const getMaterialSkuCode = async (req, res) => {
   }
 };
 
-export const deleteSku = async (req, res) => {
-  try {
-    const { skuCode } = req.params;
-
-    let sku = await Sku.findOneAndDelete({ skuCode });
-    let oldsku = await ExistingSku.findOneAndDelete({ code: skuCode });
-    
-    if (!sku || !oldsku) {
-      return res.status(404).json({ message: "SKU not found in either collection" });
-    }
-
-    res.status(200).json({ message: "SKU deleted successfully", data: sku });
-  } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
-  }
-};
-
 export const deleteProduct = async (req, res) => {
   try {
     const { id } = req.params;
@@ -234,13 +217,8 @@ export const deleteProduct = async (req, res) => {
     if (!product) {
       return res.status(404).json({ message: "Product not found" });
     }
+    // The category counter is left alone: design numbers are never reused.
     await Product.findOneAndDelete({ _id: id });
-    
-    const counter = await Counter.findOne({ category: product.category });
-    if (counter) {
-      counter.last_code -= 1;
-      await counter.save();
-    }
 
     res.status(200).json({ message: "Product deleted successfully", data: product });
   } catch (error) {

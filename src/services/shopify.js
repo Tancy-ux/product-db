@@ -21,7 +21,6 @@
  *   SHOPIFY_API_SECRET     the app's shpss_... Client secret  (route 2)
  * Optional:
  *   SHOPIFY_API_VERSION        defaults to 2026-01
- *   SHOPIFY_VENDOR             vendor written on every product
  *   SHOPIFY_PUBLICATION_NAMES  comma separated channel names to publish to,
  *                              defaults to "Point of Sale"
  */
@@ -241,30 +240,36 @@ const PUBLISH_MUTATION = `
   }
 `;
 
+export const publishProduct = async (productId) => {
+  const publicationIds = await getTargetPublicationIds();
+
+  const published = await shopifyGraphQL(PUBLISH_MUTATION, {
+    id: productId,
+    input: publicationIds.map((publicationId) => ({ publicationId })),
+  });
+  const publishErrors = published.publishablePublish.userErrors;
+  if (publishErrors?.length) {
+    throw new Error(
+      `Publishing to Point of Sale failed: ` +
+        publishErrors.map((e) => e.message).join("; ")
+    );
+  }
+};
+
 /**
- * Creates an ACTIVE product with a single variant carrying the SKU code, then
- * publishes it to the POS channel only. The Online Store publication is never
- * touched, so the product stays off the web storefront.
+ * Creates an ACTIVE product with a name and SKU code, published to the POS
+ * channel only. The Online Store is never touched, and price is managed in
+ * Shopify.
  */
-export const createProductForSku = async ({
-  skuCode,
-  title,
-  price,
-  productType,
-  tags = [],
-}) => {
+export const createProductForSku = async ({ skuCode, title }) => {
   const input = {
     title,
     status: "ACTIVE",
-    productType: productType || undefined,
-    vendor: process.env.SHOPIFY_VENDOR || undefined,
-    tags: ["sku-gen", ...tags],
     productOptions: [{ name: "Title", values: [{ name: "Default Title" }] }],
     variants: [
       {
         optionValues: [{ optionName: "Title", name: "Default Title" }],
         sku: skuCode,
-        price: String(price ?? 0),
         // Track stock, and stop the variant selling once it hits zero.
         inventoryItem: { tracked: true },
         inventoryPolicy: "DENY",
@@ -279,19 +284,7 @@ export const createProductForSku = async ({
   }
 
   const product = created.productSet.product;
-  const publicationIds = await getTargetPublicationIds();
-
-  const published = await shopifyGraphQL(PUBLISH_MUTATION, {
-    id: product.id,
-    input: publicationIds.map((publicationId) => ({ publicationId })),
-  });
-  const publishErrors = published.publishablePublish.userErrors;
-  if (publishErrors?.length) {
-    throw new Error(
-      `Product created but publishing failed: ` +
-        publishErrors.map((e) => e.message).join("; ")
-    );
-  }
+  await publishProduct(product.id);
 
   return {
     productId: product.id,
