@@ -117,11 +117,17 @@ export const getSKUCode = async (req, res) => {
       return res.status(400).json({ message: "Material not found" });
     }
 
-    let color = await Color.findOne({ outerColor, innerColor, rimColor });
-    if (!color) {
-      return res.status(400).json({ message: "Color combination not found!" });
+    // Sample Ceramic always takes glaze code 026, whatever its actual colours.
+    let color = {};
+    if (material.code === "SCR") {
+      colorCode = "026";
+    } else {
+      color = await Color.findOne({ outerColor, innerColor, rimColor });
+      if (!color) {
+        return res.status(400).json({ message: "Color combination not found!" });
+      }
+      colorCode = color.code.toString().padStart(3, "0");
     }
-    colorCode = color.code.toString().padStart(3, "0");
 
     const type = await Type.findOne({ name: typology });
     if (!type) {
